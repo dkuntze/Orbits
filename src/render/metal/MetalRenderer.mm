@@ -33,6 +33,11 @@ struct MetalRenderer::Impl {
     NSUInteger    indexCount = 0;
     simd_float4x4 mvp;             // set by setMatrices
     NSString*     shaderDir = @"src/render/metal/shaders"; // runtime load
+    // compute pipeline
+    id<MTLComputePipelineState> integratePSO = nil;
+    id<MTLBuffer> bodyA = nil;     // ping
+    id<MTLBuffer> bodyB = nil;     // pong
+    NSUInteger    bodyCount = 0;
 };
 
 static id<MTLLibrary> loadLibrary(id<MTLDevice> dev, NSString* path) {
@@ -161,9 +166,42 @@ void MetalRenderer::drawInstanced(MeshHandle, uint32_t instanceCount) {
                             instanceCount:instanceCount];
 }
 
-// --- compute stubs, filled in Task 3 ---
-ComputeHandle MetalRenderer::createComputePipeline(const char*, size_t) { return 0; }
-void MetalRenderer::uploadBodies(ComputeHandle, const std::vector<Body4>&) {}
-const Body4* MetalRenderer::stepSimulation(ComputeHandle, float, uint32_t) { return nullptr; }
+ComputeHandle MetalRenderer::createComputePipeline(const char* shaderPath, size_t bodyCount) {
+    id<MTLLibrary> lib = loadLibrary(impl_->device,
+        [NSString stringWithUTF8String:shaderPath]);
+    NSError* err = nil;
+    id<MTLFunction> fn = [lib newFunctionWithName:@"integrate"];
+    impl_->integratePSO = [impl_->device newComputePipelineStateWithFunction:fn error:&err];
+    if (!impl_->integratePSO) { NSLog(@"compute PSO error: %@", err); }
+    impl_->bodyCount = bodyCount;
+    NSUInteger bytes = bodyCount * sizeof(Body4);
+    impl_->bodyA = [impl_->device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+    impl_->bodyB = [impl_->device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+    return 1;
+}
+
+void MetalRenderer::uploadBodies(ComputeHandle, const std::vector<Body4>& bodies) {
+    NSUInteger bytes = bodies.size() * sizeof(Body4);
+    memcpy(impl_->bodyA.contents, bodies.data(), bytes); // seed both buffers
+    memcpy(impl_->bodyB.contents, bodies.data(), bytes);
+}
+
+const Body4* MetalRenderer::stepSimulation(ComputeHandle, float dt, uint32_t count) {
+    struct { float dt; uint32_t count; } params = { dt, count };
+    id<MTLCommandBuffer> cb = [impl_->queue commandBuffer];
+    id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+    [enc setComputePipelineState:impl_->integratePSO];
+    [enc setBuffer:impl_->bodyA offset:0 atIndex:0]; // current
+    [enc setBuffer:impl_->bodyB offset:0 atIndex:1]; // next
+    [enc setBytes:&params length:sizeof(params) atIndex:2];
+    MTLSize grid = MTLSizeMake(count, 1, 1);
+    MTLSize tg   = MTLSizeMake(32, 1, 1);
+    [enc dispatchThreads:grid threadsPerThreadgroup:tg];
+    [enc endEncoding];
+    [cb commit];
+    [cb waitUntilCompleted];              // synchronous — parity with GL readback
+    std::swap(impl_->bodyA, impl_->bodyB); // ping-pong
+    return static_cast<const Body4*>(impl_->bodyA.contents); // now holds newest
+}
 
 Renderer* makeRenderer() { return new MetalRenderer(); }
