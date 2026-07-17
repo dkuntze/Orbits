@@ -1,14 +1,15 @@
 #ifndef COMPUTESHADER_H
 #define COMPUTESHADER_H
 
-#include <glad/glad.h>
+#include <glad/gl.h>
 
 #include <string>
 #include <fstream>
 #include <sstream>
 #include <iostream>
 
-#include <glm.hpp>
+#include <glm/glm.hpp>
+#include <vector>
 
 struct Particle2
 {
