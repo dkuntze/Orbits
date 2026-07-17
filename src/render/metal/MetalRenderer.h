@@ -12,12 +12,13 @@ public:
 
     void*      createWindow(int w, int h, const char* title) override;
     MeshHandle createInstancedMesh(const std::vector<Vertex>&, const std::vector<uint32_t>&, size_t) override;
-    ComputeHandle createComputePipeline(const char* shaderPath, size_t bodyCount) override;
+    ComputeHandle createComputePipeline(size_t bodyCount) override;
     void          uploadBodies(ComputeHandle, const std::vector<Body4>&) override;
     const Body4*  stepSimulation(ComputeHandle, float dt, uint32_t count) override;
     void          updateInstances(MeshHandle, const std::vector<PositionScaled>&) override;
     void          beginFrame(glm::vec3 clearColor) override;
     void          setMatrices(const glm::mat4& view, const glm::mat4& proj, const glm::mat4& model) override;
+    void          setWireframe(bool) override;
     void          drawInstanced(MeshHandle, uint32_t instanceCount) override;
     void          endFrame() override;
 

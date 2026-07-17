@@ -1,3 +1,7 @@
+# build output (all CMake build trees)
+build/
+buildr/
+
 .vscode/c_cpp_properties.json
 build/ALL_BUILD.vcxproj
 build/ALL_BUILD.vcxproj.filters

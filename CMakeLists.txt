@@ -9,8 +9,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 find_package(glfw3 CONFIG REQUIRED)   # brew install glfw ; or set glfw3_DIR
 find_package(glm CONFIG QUIET)        # brew install glm
 
-# TASK 1 build set (temporary; replaced with core/main.cpp in Task 4)
-set(APP_SOURCES src/core/main_metal_smoke.cpp)
+set(APP_SOURCES src/core/main.cpp)
 
 if(APPLE)
     enable_language(OBJCXX)

@@ -32,6 +32,7 @@ struct MetalRenderer::Impl {
     id<MTLBuffer> instbuf = nil;   // PositionScaled[]
     NSUInteger    indexCount = 0;
     simd_float4x4 mvp;             // set by setMatrices
+    MTLTriangleFillMode fillMode = MTLTriangleFillModeFill;
     NSString*     shaderDir = @"src/render/metal/shaders"; // runtime load
     // compute pipeline
     id<MTLComputePipelineState> integratePSO = nil;
@@ -152,9 +153,14 @@ void MetalRenderer::setMatrices(const glm::mat4& view, const glm::mat4& proj, co
     memcpy(&impl_->mvp, &m[0][0], sizeof(float)*16); // glm & simd are both column-major
 }
 
+void MetalRenderer::setWireframe(bool on) {
+    impl_->fillMode = on ? MTLTriangleFillModeLines : MTLTriangleFillModeFill;
+}
+
 void MetalRenderer::drawInstanced(MeshHandle, uint32_t instanceCount) {
     [impl_->encoder setRenderPipelineState:impl_->renderPSO];
     [impl_->encoder setDepthStencilState:impl_->depthState];
+    [impl_->encoder setTriangleFillMode:impl_->fillMode];
     [impl_->encoder setVertexBuffer:impl_->vbuf offset:0 atIndex:0];
     [impl_->encoder setVertexBuffer:impl_->instbuf offset:0 atIndex:1];
     [impl_->encoder setVertexBytes:&impl_->mvp length:sizeof(impl_->mvp) atIndex:2];
@@ -166,9 +172,9 @@ void MetalRenderer::drawInstanced(MeshHandle, uint32_t instanceCount) {
                             instanceCount:instanceCount];
 }
 
-ComputeHandle MetalRenderer::createComputePipeline(const char* shaderPath, size_t bodyCount) {
+ComputeHandle MetalRenderer::createComputePipeline(size_t bodyCount) {
     id<MTLLibrary> lib = loadLibrary(impl_->device,
-        [NSString stringWithUTF8String:shaderPath]);
+        [impl_->shaderDir stringByAppendingPathComponent:@"integrate.metal"]);
     NSError* err = nil;
     id<MTLFunction> fn = [lib newFunctionWithName:@"integrate"];
     impl_->integratePSO = [impl_->device newComputePipelineStateWithFunction:fn error:&err];

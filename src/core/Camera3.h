@@ -1,16 +1,12 @@
 #ifndef CAMERA_3D
 #define CAMERA_3D
 
-#include <KHR\khrplatform.h>
-#include <glad/glad.h>
-#include <glm.hpp>
-#include <gtc/matrix_transform.hpp>
-#include <gtc/type_ptr.hpp>
-#include <glfw3.h>
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
+#include <GLFW/glfw3.h>
 
 #include <iostream>
-
-#include "..\shaders\Shader.h"
 
 class Camera3D
 {
@@ -60,16 +56,10 @@ class Camera3D
                 cameraPos += glm::normalize(glm::cross(cameraFront, cameraUp)) * speed;
             if (wireframeTimer < 500)
                 return;
-            if (glfwGetKey(window, GLFW_KEY_P) == GLFW_PRESS && wireframe == false)
+            // Wireframe state only; the active Renderer applies it (setWireframe).
+            if (glfwGetKey(window, GLFW_KEY_P) == GLFW_PRESS)
             {
-                glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
-                wireframe = true;
-                wireframeTimer = 0;
-            }
-            else if (glfwGetKey(window, GLFW_KEY_P) == GLFW_PRESS && wireframe == true)
-            {
-                glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-                wireframe = false;
+                wireframe = !wireframe;
                 wireframeTimer = 0;
             }
         }

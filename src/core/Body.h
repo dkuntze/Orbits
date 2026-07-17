@@ -2,7 +2,7 @@
 #ifndef BODY_H
 #define BODY_H
 
-#include <glm.hpp>
+#include <glm/glm.hpp>
 
 struct Body3
 {
@@ -27,7 +27,7 @@ struct alignas(16) Body4
 };
 static_assert(sizeof(Body4) == 48);
 
-Body3 body4toBody3(const Body4& b)
+inline Body3 body4toBody3(const Body4& b)
 {
     return Body3{glm::vec3(b.pos.x, b.pos.y, b.pos.z), glm::vec3(b.vel.x, b.vel.y, b.vel.z), b.mass};
 }
