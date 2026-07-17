@@ -10,6 +10,8 @@
 #include "MetalRenderer.h"
 #include "../Backend.h"
 #include <iostream>
+#include <cstring>
+#include <simd/simd.h>
 
 struct MetalRenderer::Impl {
     GLFWwindow*            window        = nullptr;
@@ -21,7 +23,39 @@ struct MetalRenderer::Impl {
     id<CAMetalDrawable>         drawable = nil;
     id<MTLCommandBuffer>        cmd      = nil;
     id<MTLRenderCommandEncoder> encoder  = nil;
+    // render pipeline
+    id<MTLRenderPipelineState> renderPSO = nil;
+    id<MTLDepthStencilState>   depthState = nil;
+    // one instanced mesh (this app uses a single sphere mesh)
+    id<MTLBuffer> vbuf = nil;      // Vertex[]
+    id<MTLBuffer> ibuf = nil;      // uint32 indices
+    id<MTLBuffer> instbuf = nil;   // PositionScaled[]
+    NSUInteger    indexCount = 0;
+    simd_float4x4 mvp;             // set by setMatrices
+    NSString*     shaderDir = @"src/render/metal/shaders"; // runtime load
 };
+
+static id<MTLLibrary> loadLibrary(id<MTLDevice> dev, NSString* path) {
+    NSError* err = nil;
+    NSString* src = [NSString stringWithContentsOfFile:path
+                                              encoding:NSUTF8StringEncoding error:&err];
+    if (!src) { NSLog(@"read %@ failed: %@", path, err); return nil; }
+    id<MTLLibrary> lib = [dev newLibraryWithSource:src options:nil error:&err];
+    if (!lib) { NSLog(@"compile %@ failed: %@", path, err); }
+    return lib;
+}
+
+static id<MTLRenderPipelineState> buildRenderPSO(id<MTLDevice> dev, id<MTLLibrary> lib) {
+    MTLRenderPipelineDescriptor* d = [[MTLRenderPipelineDescriptor alloc] init];
+    d.vertexFunction   = [lib newFunctionWithName:@"vs_main"];
+    d.fragmentFunction = [lib newFunctionWithName:@"fs_main"];
+    d.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
+    d.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
+    NSError* err = nil;
+    id<MTLRenderPipelineState> pso = [dev newRenderPipelineStateWithDescriptor:d error:&err];
+    if (!pso) { NSLog(@"render PSO error: %@", err); }
+    return pso;
+}
 
 MetalRenderer::MetalRenderer() : impl_(new Impl()) {}
 MetalRenderer::~MetalRenderer() { delete impl_; }
@@ -82,13 +116,54 @@ void MetalRenderer::endFrame() {
     impl_->encoder = nil; impl_->cmd = nil; impl_->drawable = nil;
 }
 
-// --- stubs, filled in later tasks ---
-MeshHandle MetalRenderer::createInstancedMesh(const std::vector<Vertex>&, const std::vector<uint32_t>&, size_t) { return 0; }
+MeshHandle MetalRenderer::createInstancedMesh(const std::vector<Vertex>& verts,
+                                              const std::vector<uint32_t>& indices,
+                                              size_t maxInstances) {
+    id<MTLLibrary> lib = loadLibrary(impl_->device,
+        [impl_->shaderDir stringByAppendingPathComponent:@"bodies.metal"]);
+    impl_->renderPSO = buildRenderPSO(impl_->device, lib);
+
+    MTLDepthStencilDescriptor* ds = [[MTLDepthStencilDescriptor alloc] init];
+    ds.depthCompareFunction = MTLCompareFunctionLess;
+    ds.depthWriteEnabled = YES;
+    impl_->depthState = [impl_->device newDepthStencilStateWithDescriptor:ds];
+
+    impl_->vbuf = [impl_->device newBufferWithBytes:verts.data()
+        length:verts.size()*sizeof(Vertex) options:MTLResourceStorageModeShared];
+    impl_->ibuf = [impl_->device newBufferWithBytes:indices.data()
+        length:indices.size()*sizeof(uint32_t) options:MTLResourceStorageModeShared];
+    impl_->instbuf = [impl_->device newBufferWithLength:maxInstances*sizeof(PositionScaled)
+        options:MTLResourceStorageModeShared];
+    impl_->indexCount = indices.size();
+    return 1; // single mesh handle
+}
+
+void MetalRenderer::updateInstances(MeshHandle, const std::vector<PositionScaled>& inst) {
+    memcpy(impl_->instbuf.contents, inst.data(), inst.size()*sizeof(PositionScaled));
+}
+
+void MetalRenderer::setMatrices(const glm::mat4& view, const glm::mat4& proj, const glm::mat4& model) {
+    glm::mat4 m = proj * view * model;
+    memcpy(&impl_->mvp, &m[0][0], sizeof(float)*16); // glm & simd are both column-major
+}
+
+void MetalRenderer::drawInstanced(MeshHandle, uint32_t instanceCount) {
+    [impl_->encoder setRenderPipelineState:impl_->renderPSO];
+    [impl_->encoder setDepthStencilState:impl_->depthState];
+    [impl_->encoder setVertexBuffer:impl_->vbuf offset:0 atIndex:0];
+    [impl_->encoder setVertexBuffer:impl_->instbuf offset:0 atIndex:1];
+    [impl_->encoder setVertexBytes:&impl_->mvp length:sizeof(impl_->mvp) atIndex:2];
+    [impl_->encoder drawIndexedPrimitives:MTLPrimitiveTypeTriangle
+                               indexCount:impl_->indexCount
+                                indexType:MTLIndexTypeUInt32
+                              indexBuffer:impl_->ibuf
+                        indexBufferOffset:0
+                            instanceCount:instanceCount];
+}
+
+// --- compute stubs, filled in Task 3 ---
 ComputeHandle MetalRenderer::createComputePipeline(const char*, size_t) { return 0; }
 void MetalRenderer::uploadBodies(ComputeHandle, const std::vector<Body4>&) {}
 const Body4* MetalRenderer::stepSimulation(ComputeHandle, float, uint32_t) { return nullptr; }
-void MetalRenderer::updateInstances(MeshHandle, const std::vector<PositionScaled>&) {}
-void MetalRenderer::setMatrices(const glm::mat4&, const glm::mat4&, const glm::mat4&) {}
-void MetalRenderer::drawInstanced(MeshHandle, uint32_t) {}
 
 Renderer* makeRenderer() { return new MetalRenderer(); }
